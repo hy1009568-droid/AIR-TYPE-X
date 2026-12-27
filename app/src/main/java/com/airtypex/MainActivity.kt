@@ -13,7 +13,6 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
-import androidx.camera.core.toBitmap
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -90,6 +89,7 @@ private fun AirTypeScreen() {
                         val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
                         val analysis = ImageAnalysis.Builder()
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                             .build()
                         val analyzer = AirHandAnalyzer(ctx) { key, didTrigger, status ->
                             Handler(Looper.getMainLooper()).post {
@@ -203,7 +203,7 @@ private class AirHandAnalyzer(
                 publish("", false, "DOWNLOADING HAND MODEL…")
                 return
             }
-            val bitmap = image.toBitmap()
+            val bitmap = image.toRgbaBitmap()
             val mpImage = BitmapImageBuilder(bitmap).build()
             val options = ImageProcessingOptions.builder().setRotationDegrees(image.imageInfo.rotationDegrees).build()
             val result = tracker.detectForVideo(mpImage, options, System.currentTimeMillis())
@@ -291,4 +291,27 @@ private class AirHandAnalyzer(
         }
         return ""
     }
+}
+
+
+private fun ImageProxy.toRgbaBitmap(): Bitmap {
+    val plane = planes[0]
+    val buffer = plane.buffer
+    buffer.rewind()
+    val bytes = ByteArray(buffer.remaining())
+    buffer.get(bytes)
+    val pixels = IntArray(width * height)
+    var output = 0
+    for (y in 0 until height) {
+        val rowStart = y * plane.rowStride
+        for (x in 0 until width) {
+            val index = rowStart + x * plane.pixelStride
+            val r = bytes[index].toInt() and 0xFF
+            val g = bytes[index + 1].toInt() and 0xFF
+            val b = bytes[index + 2].toInt() and 0xFF
+            val a = bytes[index + 3].toInt() and 0xFF
+            pixels[output++] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
 }
