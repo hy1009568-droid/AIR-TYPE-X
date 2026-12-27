@@ -15,6 +15,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -66,6 +68,7 @@ private fun AirTypeScreen() {
     var target by remember { mutableStateOf("") }
     var triggered by remember { mutableStateOf("") }
     var trackingStatus by remember { mutableStateOf("LOADING HAND TRACKER…") }
+    var fingerPoints by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     val rows = listOf("Q W E R T Y U I O P", "A S D F G H J K L", "⇧ Z X C V B N M ⌫")
 
     fun typeKey(key: String) {
@@ -91,10 +94,11 @@ private fun AirTypeScreen() {
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                             .build()
-                        val analyzer = AirHandAnalyzer(ctx) { key, didTrigger, status ->
+                        val analyzer = AirHandAnalyzer(ctx) { key, didTrigger, status, points ->
                             Handler(Looper.getMainLooper()).post {
                                 target = key
                                 trackingStatus = status
+                                fingerPoints = points
                                 if (didTrigger && key.isNotBlank()) {
                                     triggered = key
                                     typeKey(key)
@@ -111,6 +115,18 @@ private fun AirTypeScreen() {
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            val dotColors = listOf(
+                Color(0xFFFF5C7A), Color(0xFF4DEBFF), Color(0xFF8BFF75),
+                Color(0xFFFFC857), Color(0xFFB58CFF)
+            )
+            fingerPoints.forEachIndexed { index, point ->
+                drawCircle(color = dotColors[index % dotColors.size], radius = 13.dp.toPx(),
+                    center = Offset(point.first * size.width, point.second * size.height))
+                drawCircle(color = Color.White, radius = 4.dp.toPx(),
+                    center = Offset(point.first * size.width, point.second * size.height))
+            }
         }
         Column(
             Modifier.fillMaxSize().background(Color(0x99040A16)).padding(horizontal = 18.dp, vertical = 22.dp),
@@ -152,7 +168,7 @@ private fun AirTypeScreen() {
                         }
                     }
                 }
-                Text("MOVE INDEX FINGER TO TARGET • PINCH TO TYPE", color = Cyan.copy(alpha = .9f), fontSize = 9.sp, modifier = Modifier.padding(top = 10.dp))
+                Text("5 FINGERTIPS TRACKED • INDEX PINCH TO TYPE", color = Cyan.copy(alpha = .9f), fontSize = 9.sp, modifier = Modifier.padding(top = 10.dp))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("TARGET: ${target.ifBlank { "NONE" }}", color = if (target.isNotBlank()) Cyan else Color.LightGray, fontSize = 10.sp)
@@ -189,7 +205,7 @@ private fun keyBorder(key: String, target: String, triggered: String): Color = w
 /** CameraX frame analyzer + MediaPipe Hand Landmarker. Model is downloaded once on first launch. */
 private class AirHandAnalyzer(
     private val context: android.content.Context,
-    private val onUpdate: (String, Boolean, String) -> Unit
+    private val onUpdate: (String, Boolean, String, List<Pair<Float, Float>>) -> Unit
 ) : ImageAnalysis.Analyzer {
     private var landmarker: HandLandmarker? = null
     private var lastPinch = false
@@ -216,6 +232,10 @@ private class AirHandAnalyzer(
             }
             val tip = hand[8]
             val thumb = hand[4]
+            // Thumb, index, middle, ring and pinky fingertips.
+            val fingertips = listOf(4, 8, 12, 16, 20).map { index ->
+                (1f - hand[index].x()) to hand[index].y()
+            }
             // PreviewView mirrors the front camera, so mirror X for matching the visible preview.
             val x = 1f - tip.x()
             val y = tip.y()
@@ -226,7 +246,7 @@ private class AirHandAnalyzer(
             val fire = pinching && !lastPinch && key.isNotBlank() && now - lastTriggeredAt > 420
             lastPinch = pinching
             if (fire) lastTriggeredAt = now
-            publish(key, fire, "HAND TRACKING ACTIVE")
+            publish(key, fire, "5 FINGERS TRACKING", fingertips)
         } catch (_: Exception) {
             publish("", false, "TRACKING STARTING…")
         } finally {
@@ -257,12 +277,12 @@ private class AirHandAnalyzer(
         }
     }
 
-    private fun publish(key: String, fire: Boolean, status: String) {
+    private fun publish(key: String, fire: Boolean, status: String, points: List<Pair<Float, Float>> = emptyList()) {
         val now = System.currentTimeMillis()
         if (key != lastTarget || fire || now - lastStatusAt > 700) {
             lastTarget = key
             lastStatusAt = now
-            onUpdate(key, fire, status)
+            onUpdate(key, fire, status, points)
         }
     }
 
