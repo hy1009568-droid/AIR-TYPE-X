@@ -13,6 +13,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.toBitmap
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -162,7 +163,7 @@ private fun AirTypeScreen() {
 }
 
 @Composable
-private fun AirKey(key: String, target: String, triggered: String, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.AirKey(key: String, target: String, triggered: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.weight(1f).height(42.dp),
